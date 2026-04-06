@@ -47,6 +47,35 @@
   }
 }
 
+/* Manual theme override for live updates */
+:root[data-theme="dark"] {
+  --bg-primary: #1E1E1E; /* Ubuntu Dark Bg */
+  --bg-secondary: #242424;
+  --bg-header: #282828;
+  --bg-footer: #181818;
+  --bg-card: #2D2D2D;
+  --border-color: rgba(255, 255, 255, 0.1);
+  --text-primary: #FFFFFF;
+  --text-secondary: #BBBBBB;
+  --text-muted: #777777;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+:root[data-theme="light"] {
+  --bg-primary: #F7F7F7;
+  --bg-secondary: #FFFFFF;
+  --bg-header: #FFFFFF;
+  --bg-footer: #F1F1F1;
+  --bg-card: #FFFFFF;
+  --border-color: rgba(0, 0, 0, 0.08);
+  --text-primary: #111111;
+  --text-secondary: #555555;
+  --text-muted: #888888;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
 body {
   margin: 0;
   padding: 0;

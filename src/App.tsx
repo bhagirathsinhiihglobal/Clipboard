@@ -19,10 +19,36 @@ export default function App() {
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isDarkMode, setIsDarkMode] = useState(window.matchMedia('(prefers-color-scheme: dark)').matches);
   const dbRef = useRef<Database | null>(null);
+  const appRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let backendUnlisten: (() => void) | null = null;
+
+    // Handle clicks outside the app to close window
+    const handleClickOutside = (event: MouseEvent) => {
+      if (appRef.current && !appRef.current.contains(event.target as Node)) {
+        // Click detected outside the app, close window
+        invoke('hide_window').catch(() => {
+          // Silent fail if window hide fails
+        });
+      }
+    };
+
+    // Handle system theme changes
+    const handleThemeChange = (e: MediaQueryListEvent) => {
+      setIsDarkMode(e.matches);
+      // Force CSS variable update by triggering a re-render
+      document.documentElement.setAttribute('data-theme', e.matches ? 'dark' : 'light');
+    };
+
+    // Listen for theme changes
+    const themeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    themeMediaQuery.addEventListener('change', handleThemeChange);
+    
+    // Initialize theme attribute
+    document.documentElement.setAttribute('data-theme', isDarkMode ? 'dark' : 'light');
 
     async function init() {
       try {
@@ -76,8 +102,14 @@ export default function App() {
     }
 
     init();
+    
+    // Add global click listener for outside clicks
+    document.addEventListener('mousedown', handleClickOutside);
+    
     return () => {
       if (backendUnlisten) backendUnlisten();
+      document.removeEventListener('mousedown', handleClickOutside);
+      themeMediaQuery.removeEventListener('change', handleThemeChange);
     };
   }, []);
 
@@ -204,7 +236,7 @@ export default function App() {
   );
 
   return (
-    <div className="flex flex-col h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] overflow-hidden font-sans select-none border border-[var(--border-color)] rounded-lg shadow-2xl">
+    <div ref={appRef} className="flex flex-col h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] overflow-hidden font-sans select-none border border-[var(--border-color)] rounded-lg shadow-2xl">
       <Toaster position="bottom-center" />
       
       {isLoading && (
