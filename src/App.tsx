@@ -39,51 +39,27 @@ export default function App() {
 
         fetchClips();
 
-        // Test database with manual insert
-        setTimeout(async () => {
-          if (dbRef.current) {
-            try {
-              console.log("Testing manual database insert...");
-              await dbRef.current.execute(
-                "INSERT OR REPLACE INTO clips (content, type, created_at) VALUES ($1, $2, CURRENT_TIMESTAMP)",
-                ["Test manual insert", "text"]
-              );
-              console.log("Manual insert successful, fetching...");
-              fetchClips();
-            } catch (err) {
-              console.error("Manual insert error:", err);
-            }
-          }
-        }, 2000);
 
         // Listen for updates from the Rust background watcher
-        console.log("Setting up clipboard event listener...");
         backendUnlisten = await listen("clipboard-update", (event: { payload: string }) => {
-          console.log("Received clipboard update in frontend:", event.payload);
           handleClipboardValue(event.payload);
         });
 
-        console.log("Event listener setup complete");
-
         async function handleClipboardValue(value: string | null) {
-          console.log("Handling clipboard value:", value);
           if (!value || !dbRef.current) return;
           const content = value.trim();
           if (!content) return;
 
           try {
-            console.log("Inserting into database:", content);
             await dbRef.current.execute(
               "INSERT OR REPLACE INTO clips (content, type, created_at) VALUES ($1, $2, CURRENT_TIMESTAMP)",
               [content, "text"]
             );
-            console.log("Inserted successfully, fetching clips...");
             fetchClips();
           } catch (err) {
             console.error("Database insert error:", err);
           }
         }
-        console.log("Database initialized successfully");
         setIsLoading(false);
       } catch (err) {
         console.error("Initialization error:", err);
@@ -101,11 +77,9 @@ export default function App() {
   const fetchClips = async () => {
     if (!dbRef.current) return;
     try {
-      console.log("Fetching clips from database...");
       const result = await dbRef.current.select<Clip[]>(
         "SELECT * FROM clips ORDER BY created_at DESC LIMIT 50"
       );
-      console.log("Fetched clips:", result);
       setClips(result);
     } catch (err) {
       console.error("Fetch error:", err);
@@ -128,12 +102,10 @@ export default function App() {
   };
 
   const copyAndPaste = async (content: string, id: number) => {
-    console.log("copyAndPaste called with:", content);
     try {
       // Copy to clipboard first
       await navigator.clipboard.writeText(content);
       setCopiedId(id);
-      console.log("Content copied to clipboard");
       
       // Show immediate feedback
       toast.success("Copied to clipboard", {
@@ -144,9 +116,7 @@ export default function App() {
       // Try to paste immediately
       setTimeout(async () => {
         try {
-          console.log("Attempting to invoke simulate_paste...");
           await invoke('simulate_paste');
-          console.log("simulate_paste invoked successfully");
           toast.success("Pasted successfully", {
             icon: <Check size={14} />,
             style: { background: "var(--ubuntu-orange)", color: "#fff", fontSize: "12px", borderRadius: "8px" },
@@ -156,14 +126,12 @@ export default function App() {
           setTimeout(async () => {
             try {
               await invoke('hide_window');
-              console.log("Window hidden after paste (explicit)");
             } catch (err) {
-              console.log("Failed to hide window:", err);
+              // Silent fail for window hide
             }
           }, 300);
           
         } catch (err) {
-          console.log("Paste simulation failed (expected on Wayland):", err);
           toast.error("Copied! Press Ctrl+V to paste", {
             style: { background: "var(--ubuntu-orange)", color: "#fff", fontSize: "12px", borderRadius: "8px" },
             duration: 3000,
@@ -173,9 +141,8 @@ export default function App() {
           setTimeout(async () => {
             try {
               await invoke('hide_window');
-              console.log("Window hidden after copy (explicit)");
             } catch (err) {
-              console.log("Failed to hide window:", err);
+              // Silent fail for window hide
             }
           }, 1000);
         }
