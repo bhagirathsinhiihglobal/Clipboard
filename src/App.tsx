@@ -119,7 +119,8 @@ export default function App() {
       await dbRef.current.execute("DELETE FROM clips WHERE id = $1", [id]);
       fetchClips();
       toast.success("Clip deleted", {
-        style: { background: "#333", color: "#fff", fontSize: "12px" },
+        icon: <Trash2 size={14} />,
+        style: { background: "var(--bg-secondary)", color: "var(--text-primary)", border: "1px solid var(--border-color)", fontSize: "12px", borderRadius: "8px" },
       });
     } catch (err) {
       console.error("Delete error:", err);
@@ -135,9 +136,9 @@ export default function App() {
       console.log("Content copied to clipboard");
       
       // Show immediate feedback
-      toast.success("Copied! Pasting...", {
-        icon: "📋",
-        style: { background: "#E95420", color: "#fff", fontSize: "12px" },
+      toast.success("Copied to clipboard", {
+        icon: <Copy size={14} />,
+        style: { background: "var(--ubuntu-orange)", color: "#fff", fontSize: "12px", borderRadius: "8px" },
       });
       
       // Try to paste immediately
@@ -147,8 +148,8 @@ export default function App() {
           await invoke('simulate_paste');
           console.log("simulate_paste invoked successfully");
           toast.success("Pasted successfully", {
-            icon: "✅",
-            style: { background: "#E95420", color: "#fff", fontSize: "12px" },
+            icon: <Check size={14} />,
+            style: { background: "var(--ubuntu-orange)", color: "#fff", fontSize: "12px", borderRadius: "8px" },
           });
           
           // Hide window immediately after successful paste
@@ -164,7 +165,7 @@ export default function App() {
         } catch (err) {
           console.log("Paste simulation failed (expected on Wayland):", err);
           toast.error("Copied! Press Ctrl+V to paste", {
-            style: { background: "#E95420", color: "#fff", fontSize: "12px" },
+            style: { background: "var(--ubuntu-orange)", color: "#fff", fontSize: "12px", borderRadius: "8px" },
             duration: 3000,
           });
           
@@ -184,7 +185,7 @@ export default function App() {
     } catch (err) {
       console.error("Copy error:", err);
       toast.error("Failed to copy", {
-        style: { background: "#dc2626", color: "#fff", fontSize: "12px" },
+        style: { background: "#dc2626", color: "#fff", fontSize: "12px", borderRadius: "8px" },
       });
     }
   };
@@ -194,24 +195,24 @@ export default function App() {
   );
 
   return (
-    <div className="flex flex-col h-screen bg-[#2c2c2c] text-slate-200 overflow-hidden font-sans select-none border border-white/5 rounded-lg shadow-2xl">
+    <div className="flex flex-col h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] overflow-hidden font-sans select-none border border-[var(--border-color)] rounded-lg shadow-2xl">
       <Toaster position="bottom-center" />
       
       {isLoading && (
-        <div className="absolute inset-0 bg-[#2c2c2c]/80 backdrop-blur-sm z-50 flex flex-col items-center justify-center space-y-4">
-          <div className="w-8 h-8 border-4 border-[#E95420] border-t-transparent rounded-full animate-spin"></div>
-          <p className="text-sm font-medium animate-pulse">Initializing database...</p>
+        <div className="absolute inset-0 bg-[var(--bg-primary)]/80 backdrop-blur-sm z-50 flex flex-col items-center justify-center space-y-4">
+          <div className="w-8 h-8 border-4 border-[var(--ubuntu-orange)] border-t-transparent rounded-full animate-spin"></div>
+          <p className="text-sm font-medium animate-pulse text-[var(--text-secondary)]">Initializing database...</p>
         </div>
       )}
 
       {error && (
-        <div className="absolute inset-0 bg-[#2c2c2c] z-50 flex flex-col items-center justify-center p-6 text-center space-y-4">
+        <div className="absolute inset-0 bg-[var(--bg-primary)] z-50 flex flex-col items-center justify-center p-6 text-center space-y-4">
           <Trash2 size={48} className="text-red-500 mb-2" />
           <h2 className="text-lg font-bold text-white">Initialization Failed</h2>
           <p className="text-sm text-slate-400 max-w-xs">{error}</p>
           <button 
             onClick={() => window.location.reload()}
-            className="px-4 py-2 bg-[#E95420] hover:bg-[#F3815D] text-white rounded-md text-sm font-bold transition-all"
+            className="px-4 py-2 bg-[var(--ubuntu-orange)] hover:bg-[var(--ubuntu-orange-hover)] text-white rounded-md text-sm font-bold transition-all shadow-md"
           >
             Retry
           </button>
@@ -219,13 +220,13 @@ export default function App() {
       )}
       
       {/* Search Header */}
-      <div className="p-4 bg-[#3d3d3d] border-b border-white/5 space-y-3 shadow-md">
+      <div className="p-4 bg-[var(--bg-header)] border-b border-[var(--border-color)] space-y-3 shadow-sm">
         <div className="relative group">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-[#E95420] transition-colors" size={16} />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] group-focus-within:text-[var(--ubuntu-orange)] transition-colors" size={16} />
           <input
             type="text"
             placeholder="Search clipboard history..."
-            className="w-full bg-[#242424] border border-white/10 rounded-md py-2 pl-10 pr-4 text-sm focus:outline-none focus:border-[#E95420]/50 focus:ring-1 focus:ring-[#E95420]/20 transition-all placeholder:text-slate-600"
+            className="w-full bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-md py-2 pl-10 pr-4 text-sm focus:outline-none focus:border-[var(--ubuntu-orange)]/50 focus:ring-2 focus:ring-[var(--ubuntu-orange)]/10 transition-all placeholder:text-[var(--text-muted)] text-[var(--text-primary)]"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -236,39 +237,39 @@ export default function App() {
       <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-2">
         {filteredClips.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center opacity-30 text-center px-8">
-            <Copy size={48} className="mb-4 text-slate-400" />
-            <p className="text-sm">Your clipboard history is empty</p>
-            <p className="text-xs mt-1 italic">Everything you copy will appear here</p>
+            <Copy size={48} className="mb-4 text-[var(--text-muted)] opacity-20" />
+            <p className="text-sm font-medium text-[var(--text-secondary)]">Your clipboard history is empty</p>
+            <p className="text-xs mt-1 text-[var(--text-muted)]">Everything you copy will appear here</p>
           </div>
         ) : (
           filteredClips.map((clip) => (
             <div
               key={clip.id}
               onClick={() => copyAndPaste(clip.content, clip.id)}
-              className="group relative bg-[#383838] hover:bg-[#454545] border border-white/5 rounded-md p-3 transition-all cursor-pointer hover:shadow-lg active:scale-[0.98]"
+              className="group relative bg-[var(--bg-card)] hover:bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-md p-3 transition-all cursor-pointer hover:shadow-md active:scale-[0.98] clip-card"
             >
               <div className="flex justify-between items-start mb-2">
-                <div className="flex items-center gap-2 text-[10px] text-slate-500 font-semibold tracking-wider">
+                <div className="flex items-center gap-2 text-[10px] text-[var(--text-muted)] font-bold tracking-wider uppercase">
                   <Clock size={10} />
                   <span>{new Date(clip.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                 </div>
                 <button
                   onClick={(e) => deleteClip(clip.id, e)}
-                  className="p-1 hover:bg-red-500/20 rounded text-transparent group-hover:text-slate-500 hover:group-hover:text-red-400 transition-all"
+                  className="p-1 hover:bg-red-500/10 rounded text-transparent group-hover:text-[var(--text-muted)] hover:group-hover:text-red-500 transition-all"
                 >
                   <Trash2 size={12} />
                 </button>
               </div>
               
-              <p className="text-sm text-slate-200 line-clamp-3 leading-relaxed font-medium break-words">
+              <p className="text-sm text-[var(--text-primary)] line-clamp-3 leading-relaxed font-normal break-words">
                 {clip.content}
               </p>
 
               {copiedId === clip.id && (
-                <div className="absolute inset-0 bg-[#E95420]/90 backdrop-blur-sm flex items-center justify-center rounded-md animate-in fade-in zoom-in duration-200">
-                  <div className="flex items-center gap-2 font-bold text-white uppercase tracking-tighter">
-                    <Check size={18} />
-                    <span>Copied!</span>
+                <div className="absolute inset-0 bg-[var(--ubuntu-orange)] shadow-inner flex items-center justify-center rounded-md animate-in fade-in zoom-in duration-200 z-10">
+                  <div className="flex items-center gap-2 font-bold text-white uppercase tracking-wider text-xs">
+                    <Check size={16} strokeWidth={3} />
+                    <span>Copied</span>
                   </div>
                 </div>
               )}
@@ -278,14 +279,14 @@ export default function App() {
       </div>
 
       {/* Footer Info Area */}
-      <div className="px-4 py-2.5 bg-black/20 border-t border-white/5 flex items-center justify-between text-[10px] font-bold text-slate-600 uppercase tracking-widest">
-        <div className="flex items-center gap-1.5">
+      <div className="px-4 py-2 bg-[var(--bg-footer)] border-t border-[var(--border-color)] flex items-center justify-between text-[9px] font-bold text-[var(--text-muted)] uppercase tracking-widest">
+        <div className="flex items-center gap-1.5 grayscale opacity-70">
           <Keyboard size={12} />
           <span>Super+Alt+V</span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 grayscale opacity-70">
           <MousePointer2 size={10} />
-          <span>Click to Copy & Auto-Hide</span>
+          <span>Auto-Hide Enabled</span>
         </div>
       </div>
     </div>

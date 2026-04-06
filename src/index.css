@@ -1,38 +1,70 @@
 @import "tailwindcss";
 
 @theme {
-  --color-orange-ubuntu: #E95420;
-  --color-orange-hover: #F3815D;
-  --color-slate-900: #300A24; /* Ubuntu eggplant */
-  --color-slate-800: #3D3D3D; /* GNOME gray */
+  --color-ubuntu-orange: #E95420;
+  --color-ubuntu-orange-hover: #F3815D;
+  --color-ubuntu-aubergine: #300A24;
 }
 
 :root {
-  font-family: 'Inter', system-ui, Avenir, Helvetica, Arial, sans-serif;
-  line-height: normal;
-  font-weight: 400;
-  color-scheme: dark;
-  background-color: transparent;
-  user-select: none;
+  /* Common Ubuntu Palette (Yaru) */
+  --ubuntu-orange: #E95420;
+  --ubuntu-orange-hover: #F3815D;
+  --ubuntu-aubergine: #300A24;
+  
+  /* Light Theme (Default) */
+  --bg-primary: #F7F7F7;
+  --bg-secondary: #FFFFFF;
+  --bg-header: #FFFFFF;
+  --bg-footer: #F1F1F1;
+  --bg-card: #FFFFFF;
+  --border-color: rgba(0, 0, 0, 0.08);
+  --text-primary: #111111;
+  --text-secondary: #555555;
+  --text-muted: #888888;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);
+  
+  color-scheme: light dark;
+  font-family: 'Ubuntu', 'Inter', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-primary: #1E1E1E; /* Ubuntu Dark Bg */
+    --bg-secondary: #242424;
+    --bg-header: #282828;
+    --bg-footer: #181818;
+    --bg-card: #2D2D2D;
+    --border-color: rgba(255, 255, 255, 0.1);
+    --text-primary: #FFFFFF;
+    --text-secondary: #BBBBBB;
+    --text-muted: #777777;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.3);
+  }
 }
 
 body {
   margin: 0;
-  display: flex;
-  place-items: center;
+  padding: 0;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  user-select: none;
+  overflow: hidden;
   min-width: 350px;
   min-height: 500px;
-  background: transparent;
-  overflow: hidden;
 }
 
 #root {
-  width: 100%;
-  height: 100%;
+  width: 100vw;
+  height: 100vh;
 }
 
 .custom-scrollbar::-webkit-scrollbar {
-  width: 5px;
+  width: 6px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-track {
@@ -40,25 +72,35 @@ body {
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(128, 128, 128, 0.2);
   border-radius: 10px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(128, 128, 128, 0.4);
 }
 
-/* Ubuntu Native Style */
-.ubuntu-container {
-  background: #3D3D3D;
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+/* GNOME/Ubuntu Button Style */
+.btn-ubuntu {
+  transition: all 0.2s ease;
+  border-radius: 6px;
 }
 
+/* Clip Card Style */
 .clip-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-sm);
   transition: all 0.15s ease;
 }
 
 .clip-card:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--bg-secondary);
+  border-color: rgba(233, 84, 32, 0.3);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+
+.clip-card:active {
+  transform: scale(0.98);
 }
