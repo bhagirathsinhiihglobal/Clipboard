@@ -23,19 +23,30 @@ export default function App() {
   const [timeUpdate, setTimeUpdate] = useState(0);
   const dbRef = useRef<Database | null>(null);
   const appRef = useRef<HTMLDivElement>(null);
+  const queueRef = useRef<string[]>([]);
+  const processingRef = useRef(false);
+  const lastProcessedRef = useRef<string>("");
 
   useEffect(() => {
+    console.log('App useEffect starting...');
     let backendUnlisten: (() => void) | null = null;
 
     // Handle clicks outside the app to close window
     const handleClickOutside = (event: MouseEvent) => {
+      // Prevent event propagation issues
+      event.stopPropagation();
+      
+      // Check if the click target is outside the app container
       if (appRef.current && !appRef.current.contains(event.target as Node)) {
-        // Click detected outside the app, close window
+        // Immediately close window on outside click
         invoke('hide_window').catch(() => {
           // Silent fail if window hide fails
         });
       }
     };
+
+    // Add global click listener for outside clicks with capture phase
+    document.addEventListener('click', handleClickOutside, true);
 
     // Handle system theme changes
     const handleThemeChange = (e: MediaQueryListEvent) => {
@@ -52,9 +63,11 @@ export default function App() {
     document.documentElement.setAttribute('data-theme', isDarkMode ? 'dark' : 'light');
 
     async function init() {
+      console.log('Initializing app...');
       try {
         const db = await Database.load("sqlite:clipboard.db");
         dbRef.current = db;
+        console.log('Database loaded successfully');
         
         await db.execute(`
           CREATE TABLE IF NOT EXISTS clips (
@@ -66,6 +79,10 @@ export default function App() {
           )
         `);
         
+        // Add indexes for performance
+        await db.execute(`CREATE INDEX IF NOT EXISTS idx_clips_created_at ON clips(created_at DESC)`);
+        await db.execute(`CREATE INDEX IF NOT EXISTS idx_clips_pinned ON clips(pinned DESC)`);
+        
         // Add pinned column if it doesn't exist (for backwards compatibility)
         await db.execute(`
           ALTER TABLE clips ADD COLUMN pinned BOOLEAN DEFAULT 0
@@ -75,33 +92,93 @@ export default function App() {
 
 
         // Listen for updates from the Rust background watcher
+        console.log('Setting up clipboard listener...');
         backendUnlisten = await listen("clipboard-update", (event: { payload: string }) => {
-          handleClipboardValue(event.payload);
+          console.log('Clipboard event received:', event.payload);
+          handleClipboardValueDebounced(event.payload);
         });
+        console.log('Clipboard listener setup complete');
 
-        async function handleClipboardValue(value: string | null) {
-          console.log('handleClipboardValue called with:', value);
-          if (!value || !dbRef.current) return;
-          const content = value.trim();
-          if (!content) return;
+        let timeout: ReturnType<typeof setTimeout>;
+
+        function handleClipboardValueDebounced(value: string | null) {
+          console.log('Debouncing clipboard value:', value);
+          clearTimeout(timeout);
+          timeout = setTimeout(() => {
+            if (value && value.trim()) {
+              const content = value.trim();
+              
+              // Skip if this is the same as the last processed item
+              if (lastProcessedRef.current === content) {
+                console.log('Skipping duplicate item:', content);
+                return;
+              }
+              
+              // Remove any existing instances of this content from queue
+              queueRef.current = queueRef.current.filter(item => item !== content);
+              
+              console.log('Adding to queue:', content);
+              queueRef.current.push(content);
+              processQueue();
+            } else {
+              console.log('No value to process');
+            }
+          }, 150);
+        }
+
+        async function processQueue() {
+          console.log('Process queue called, processing:', processingRef.current, 'queue length:', queueRef.current.length);
+          if (processingRef.current || queueRef.current.length === 0) return;
+
+          processingRef.current = true;
+          const value = queueRef.current.shift();
+          console.log('Processing value from queue:', value);
 
           try {
-            console.log('Processing content:', content);
-            
-            // First delete existing content, then insert new
-            await dbRef.current.execute("DELETE FROM clips WHERE content = $1", [content]);
-            console.log('Deleted existing content');
-            
-            // Insert as new record with current timestamp
-            await dbRef.current.execute(
-              "INSERT INTO clips (content, type, created_at) VALUES ($1, $2, CURRENT_TIMESTAMP)",
-              [content, "text"]
-            );
-            console.log('Inserted new content');
-            
-            fetchClips();
+            if (value && dbRef.current) {
+              const content = value.trim();
+              if (content) {
+                console.log('Processing queued content:', content);
+
+                // Atomic operation: insert or update with new timestamp
+                console.log('Attempting database operation...');
+                
+                // First try to insert
+                try {
+                  await dbRef.current.execute(`
+                    INSERT INTO clips (content, type, created_at)
+                    VALUES ($1, $2, CURRENT_TIMESTAMP)
+                  `, [content, "text"]);
+                  console.log('Insert successful');
+                } catch (insertErr) {
+                  console.log('Insert failed, trying update:', insertErr);
+                  // If insert fails (duplicate), update existing
+                  await dbRef.current.execute(`
+                    UPDATE clips SET created_at = CURRENT_TIMESTAMP WHERE content = $1
+                  `, [content]);
+                  console.log('Update successful');
+                }
+
+                // Track this as the last processed item
+                lastProcessedRef.current = content;
+
+                console.log('Database operation completed');
+                
+                await fetchClips();
+                console.log('Clips fetched and updated');
+              } else {
+                console.log('Content was empty after trimming');
+              }
+            } else {
+              console.log('No value or database reference');
+            }
           } catch (err) {
-            console.error("Database insert error:", err);
+            console.error("DB error:", err);
+          } finally {
+            processingRef.current = false;
+            console.log('Processing complete, checking queue...');
+            // Process next item in queue
+            processQueue();
           }
         }
         setIsLoading(false);
@@ -114,12 +191,9 @@ export default function App() {
 
     init();
     
-    // Add global click listener for outside clicks
-    document.addEventListener('mousedown', handleClickOutside);
-    
     return () => {
       if (backendUnlisten) backendUnlisten();
-      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('click', handleClickOutside, true);
       themeMediaQuery.removeEventListener('change', handleThemeChange);
     };
   }, []);
@@ -128,45 +202,61 @@ export default function App() {
   useEffect(() => {
     const timer = setInterval(() => {
       setTimeUpdate(prev => prev + 1); // This triggers re-render
-    }, 30000); // Update every 30 seconds
+    }, 10000); // Update every 10 seconds for better "Just now" accuracy
 
     return () => clearInterval(timer);
   }, []);
 
   const formatRelativeTime = (createdAt: string) => {
-    const created = new Date(createdAt);
-    const now = new Date(); // Use current time directly for more accuracy
-    const diffMs = now.getTime() - created.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMins / 60);
-    const diffDays = Math.floor(diffHours / 24);
+  // Force UTC by appending Z if not present
+  const created = new Date(
+    createdAt.endsWith("Z") ? createdAt : createdAt.replace(" ", "T") + "Z"
+  );
 
-    // Include timeUpdate to ensure this function recalculates
-    void timeUpdate;
+  const now = new Date();
+  const diffMs = now.getTime() - created.getTime();
 
-    // Debug: Log the actual values
-    console.log('Created at:', createdAt, 'Created date:', created, 'Now:', now, 'Diff ms:', diffMs, 'Diff mins:', diffMins);
+  const diffMins = Math.floor(diffMs / 60000);
+  const diffHours = Math.floor(diffMins / 60);
+  const diffDays = Math.floor(diffHours / 24);
 
-    if (diffMins < 1) {
-      return 'Just now';
-    } else if (diffMins < 60) {
-      return `${diffMins}m ago`;
-    } else if (diffHours < 24) {
-      return `${diffHours}h ago`;
-    } else if (diffDays < 7) {
-      return `${diffDays}d ago`;
-    } else {
-      return created.toLocaleDateString([], { month: 'short', day: 'numeric' });
-    }
-  };
+  void timeUpdate;
+
+  // Debug: Log the actual values
+  console.log({
+    raw: createdAt,
+    parsed: created,
+    iso: created.toISOString(),
+    diffMins
+  });
+
+  if (diffMins < 1) return "Just now";
+  if (diffMins < 60) return `${diffMins}m ago`;
+  if (diffHours < 24) return `${diffHours}h ago`;
+  if (diffDays < 7) return `${diffDays}d ago`;
+
+  return created.toLocaleDateString([], { month: "short", day: "numeric" });
+};
 
   const fetchClips = async () => {
     if (!dbRef.current) return;
     try {
+      console.log('Fetching clips...');
       const result = await dbRef.current.select<Clip[]>(
-        "SELECT * FROM clips ORDER BY pinned DESC, created_at DESC LIMIT 50"
+        "SELECT * FROM clips ORDER BY pinned DESC, CASE WHEN pinned = 1 THEN created_at END DESC, created_at DESC LIMIT 50"
       );
+      console.log('Fetched clips:', result);
       setClips(result);
+      
+      // Cleanup old clips (keep only latest 500)
+      await dbRef.current.execute(`
+        DELETE FROM clips
+        WHERE id NOT IN (
+          SELECT id FROM clips
+          ORDER BY pinned DESC, created_at DESC
+          LIMIT 500
+        )
+      `);
     } catch (err) {
       console.error("Fetch error:", err);
     }

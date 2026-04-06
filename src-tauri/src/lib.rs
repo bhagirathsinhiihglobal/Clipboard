@@ -205,9 +205,9 @@ pub fn run() {
 
             // Setup Tray Menu
             let menu = tauri::menu::MenuBuilder::new(app)
-                .item(&tauri::menu::MenuItem::with_id(app, "show", "Show History", true, None::<&str>)?)
+                .item(&tauri::menu::MenuItem::with_id(app, "show", "Show Clipboard History", true, None::<&str>)?)
                 .separator()
-                .item(&tauri::menu::MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?)
+                .item(&tauri::menu::MenuItem::with_id(app, "quit", "Quit Clipboard", true, None::<&str>)?)
                 .build()?;
 
             // Setup Tray Icon for Wayland Fallback
@@ -254,7 +254,7 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            println!("Application Setup Complete!");
+            println!("Clipboard Manager Setup Complete!");
             println!("- To toggle via keys: Super+Alt+V");
             println!("- To open manually: Use the Tray Icon menu");
             println!("- To force show: Run with --show");
