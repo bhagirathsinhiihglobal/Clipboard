@@ -20,6 +20,7 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isDarkMode, setIsDarkMode] = useState(window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const [timeUpdate, setTimeUpdate] = useState(0);
   const dbRef = useRef<Database | null>(null);
   const appRef = useRef<HTMLDivElement>(null);
 
@@ -79,15 +80,25 @@ export default function App() {
         });
 
         async function handleClipboardValue(value: string | null) {
+          console.log('handleClipboardValue called with:', value);
           if (!value || !dbRef.current) return;
           const content = value.trim();
           if (!content) return;
 
           try {
+            console.log('Processing content:', content);
+            
+            // First delete existing content, then insert new
+            await dbRef.current.execute("DELETE FROM clips WHERE content = $1", [content]);
+            console.log('Deleted existing content');
+            
+            // Insert as new record with current timestamp
             await dbRef.current.execute(
-              "INSERT OR REPLACE INTO clips (content, type, created_at) VALUES ($1, $2, CURRENT_TIMESTAMP)",
+              "INSERT INTO clips (content, type, created_at) VALUES ($1, $2, CURRENT_TIMESTAMP)",
               [content, "text"]
             );
+            console.log('Inserted new content');
+            
             fetchClips();
           } catch (err) {
             console.error("Database insert error:", err);
@@ -112,6 +123,42 @@ export default function App() {
       themeMediaQuery.removeEventListener('change', handleThemeChange);
     };
   }, []);
+
+  // Force re-render for time updates
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setTimeUpdate(prev => prev + 1); // This triggers re-render
+    }, 30000); // Update every 30 seconds
+
+    return () => clearInterval(timer);
+  }, []);
+
+  const formatRelativeTime = (createdAt: string) => {
+    const created = new Date(createdAt);
+    const now = new Date(); // Use current time directly for more accuracy
+    const diffMs = now.getTime() - created.getTime();
+    const diffMins = Math.floor(diffMs / 60000);
+    const diffHours = Math.floor(diffMins / 60);
+    const diffDays = Math.floor(diffHours / 24);
+
+    // Include timeUpdate to ensure this function recalculates
+    void timeUpdate;
+
+    // Debug: Log the actual values
+    console.log('Created at:', createdAt, 'Created date:', created, 'Now:', now, 'Diff ms:', diffMs, 'Diff mins:', diffMins);
+
+    if (diffMins < 1) {
+      return 'Just now';
+    } else if (diffMins < 60) {
+      return `${diffMins}m ago`;
+    } else if (diffHours < 24) {
+      return `${diffHours}h ago`;
+    } else if (diffDays < 7) {
+      return `${diffDays}d ago`;
+    } else {
+      return created.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    }
+  };
 
   const fetchClips = async () => {
     if (!dbRef.current) return;
@@ -172,6 +219,20 @@ export default function App() {
       });
     } catch (err) {
       console.error("Clear all error:", err);
+    }
+  };
+
+  const clearDatabase = async () => {
+    if (!dbRef.current) return;
+    try {
+      await dbRef.current.execute("DELETE FROM clips");
+      fetchClips();
+      toast.success("Database cleared", {
+        icon: <RotateCcw size={14} />,
+        style: { background: "var(--bg-secondary)", color: "var(--text-primary)", border: "1px solid var(--border-color)", fontSize: "12px", borderRadius: "8px" },
+      });
+    } catch (err) {
+      console.error("Clear database error:", err);
     }
   };
 
@@ -273,13 +334,22 @@ export default function App() {
           />
         </div>
         {clips.length > 0 && (
-          <button
-            onClick={clearAll}
-            className="w-full bg-[var(--bg-card)] hover:bg-red-500/10 border border-[var(--border-color)] hover:border-red-500/30 rounded-md py-2 px-3 text-xs font-medium text-[var(--text-secondary)] hover:text-red-500 transition-all flex items-center justify-center gap-2"
-          >
-            <RotateCcw size={12} />
-            <span>Clear All (except pinned)</span>
-          </button>
+          <div className="flex gap-2">
+            <button
+              onClick={clearDatabase}
+              className="flex-1 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 hover:border-red-500/50 rounded-md py-2 px-3 text-xs font-medium text-red-500 transition-all flex items-center justify-center gap-2"
+            >
+              <RotateCcw size={12} />
+              <span>Clear All Data</span>
+            </button>
+            <button
+              onClick={clearAll}
+              className="flex-1 bg-[var(--bg-card)] hover:bg-red-500/10 border border-[var(--border-color)] hover:border-red-500/30 rounded-md py-2 px-3 text-xs font-medium text-[var(--text-secondary)] hover:text-red-500 transition-all flex items-center justify-center gap-2"
+            >
+              <RotateCcw size={12} />
+              <span>Clear (keep pinned)</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -301,7 +371,7 @@ export default function App() {
               <div className="flex justify-between items-start mb-2">
                 <div className="flex items-center gap-2 text-[10px] text-[var(--text-muted)] font-bold tracking-wider uppercase">
                   <Clock size={10} />
-                  <span>{new Date(clip.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  <span>{formatRelativeTime(clip.created_at)}</span>
                   {clip.pinned && (
                     <div className="flex items-center gap-1 text-[var(--ubuntu-orange)]">
                       <Pin size={8} fill="currentColor" />
