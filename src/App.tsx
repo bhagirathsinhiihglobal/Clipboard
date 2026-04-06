@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from "react";
 import Database from "@tauri-apps/plugin-sql";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { Search, Trash2, Copy, Clock, Check, Keyboard, MousePointer2 } from "lucide-react";
+import { Search, Trash2, Copy, Clock, Check, Keyboard, MousePointer2, Pin, RotateCcw } from "lucide-react";
 import { toast, Toaster } from "react-hot-toast";
 
 interface Clip {
@@ -10,6 +10,7 @@ interface Clip {
   content: string;
   type: string;
   created_at: string;
+  pinned: boolean;
 }
 
 export default function App() {
@@ -33,9 +34,15 @@ export default function App() {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             content TEXT NOT NULL UNIQUE,
             type TEXT NOT NULL,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            pinned BOOLEAN DEFAULT 0
           )
         `);
+        
+        // Add pinned column if it doesn't exist (for backwards compatibility)
+        await db.execute(`
+          ALTER TABLE clips ADD COLUMN pinned BOOLEAN DEFAULT 0
+        `).catch(() => {}); // Ignore error if column already exists
 
         fetchClips();
 
@@ -78,7 +85,7 @@ export default function App() {
     if (!dbRef.current) return;
     try {
       const result = await dbRef.current.select<Clip[]>(
-        "SELECT * FROM clips ORDER BY created_at DESC LIMIT 50"
+        "SELECT * FROM clips ORDER BY pinned DESC, created_at DESC LIMIT 50"
       );
       setClips(result);
     } catch (err) {
@@ -98,6 +105,41 @@ export default function App() {
       });
     } catch (err) {
       console.error("Delete error:", err);
+    }
+  };
+
+  const togglePin = async (id: number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!dbRef.current) return;
+    try {
+      const clip = clips.find(c => c.id === id);
+      if (clip) {
+        await dbRef.current.execute(
+          "UPDATE clips SET pinned = $1 WHERE id = $2",
+          [!clip.pinned, id]
+        );
+        fetchClips();
+        toast.success(clip.pinned ? "Unpinned" : "Pinned", {
+          icon: <Pin size={14} />,
+          style: { background: "var(--bg-secondary)", color: "var(--text-primary)", border: "1px solid var(--border-color)", fontSize: "12px", borderRadius: "8px" },
+        });
+      }
+    } catch (err) {
+      console.error("Pin toggle error:", err);
+    }
+  };
+
+  const clearAll = async () => {
+    if (!dbRef.current) return;
+    try {
+      await dbRef.current.execute("DELETE FROM clips WHERE pinned = 0");
+      fetchClips();
+      toast.success("All clips cleared", {
+        icon: <RotateCcw size={14} />,
+        style: { background: "var(--bg-secondary)", color: "var(--text-primary)", border: "1px solid var(--border-color)", fontSize: "12px", borderRadius: "8px" },
+      });
+    } catch (err) {
+      console.error("Clear all error:", err);
     }
   };
 
@@ -198,6 +240,15 @@ export default function App() {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
+        {clips.length > 0 && (
+          <button
+            onClick={clearAll}
+            className="w-full bg-[var(--bg-card)] hover:bg-red-500/10 border border-[var(--border-color)] hover:border-red-500/30 rounded-md py-2 px-3 text-xs font-medium text-[var(--text-secondary)] hover:text-red-500 transition-all flex items-center justify-center gap-2"
+          >
+            <RotateCcw size={12} />
+            <span>Clear All (except pinned)</span>
+          </button>
+        )}
       </div>
 
       {/* Clip List */}
@@ -219,13 +270,27 @@ export default function App() {
                 <div className="flex items-center gap-2 text-[10px] text-[var(--text-muted)] font-bold tracking-wider uppercase">
                   <Clock size={10} />
                   <span>{new Date(clip.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  {clip.pinned && (
+                    <div className="flex items-center gap-1 text-[var(--ubuntu-orange)]">
+                      <Pin size={8} fill="currentColor" />
+                      <span>Pinned</span>
+                    </div>
+                  )}
                 </div>
-                <button
-                  onClick={(e) => deleteClip(clip.id, e)}
-                  className="p-1 hover:bg-red-500/10 rounded text-transparent group-hover:text-[var(--text-muted)] hover:group-hover:text-red-500 transition-all"
-                >
-                  <Trash2 size={12} />
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={(e) => togglePin(clip.id, e)}
+                    className="p-1 hover:bg-[var(--ubuntu-orange)]/10 rounded text-transparent group-hover:text-[var(--text-muted)] hover:group-hover:text-[var(--ubuntu-orange)] transition-all"
+                  >
+                    <Pin size={12} fill={clip.pinned ? "currentColor" : "none"} />
+                  </button>
+                  <button
+                    onClick={(e) => deleteClip(clip.id, e)}
+                    className="p-1 hover:bg-red-500/10 rounded text-transparent group-hover:text-[var(--text-muted)] hover:group-hover:text-red-500 transition-all"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
               </div>
               
               <p className="text-sm text-[var(--text-primary)] line-clamp-3 leading-relaxed font-normal break-words">
