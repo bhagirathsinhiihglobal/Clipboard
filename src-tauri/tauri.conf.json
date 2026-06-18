@@ -14,15 +14,15 @@
       {
         "label": "main",
         "title": "Clipboard Manager",
-        "width": 350,
-        "height": 500,
+        "width": 380,
+        "height": 560,
         "decorations": false,
         "alwaysOnTop": false,
-        "transparent": false,
+        "transparent": true,
         "visible": false,
         "resizable": true,
         "skipTaskbar": false,
-        "shadow": false,
+        "shadow": true,
         "devtools": true
       }
     ],

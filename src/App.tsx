@@ -2,7 +2,8 @@ import { useEffect, useState, useRef } from "react";
 import Database from "@tauri-apps/plugin-sql";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { Search, Trash2, Copy, Clock, Check, Keyboard, MousePointer2, Pin, RotateCcw } from "lucide-react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { Search, Trash2, Copy, Clock, Check, Keyboard, Pin, RotateCcw } from "lucide-react";
 import { toast, Toaster } from "react-hot-toast";
 
 interface Clip {
@@ -13,12 +14,15 @@ interface Clip {
   pinned: boolean;
 }
 
+const MAX_STORED_CLIPS = 10_000;
+
 export default function App() {
   const [clips, setClips] = useState<Clip[]>([]);
   const [search, setSearch] = useState("");
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isWindowDragging, setIsWindowDragging] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(window.matchMedia('(prefers-color-scheme: dark)').matches);
   const [timeUpdate, setTimeUpdate] = useState(0);
   const dbRef = useRef<Database | null>(null);
@@ -31,36 +35,35 @@ export default function App() {
     console.log('App useEffect starting...');
     let backendUnlisten: (() => void) | null = null;
 
-    // Handle clicks outside the app to close window
-    const handleClickOutside = (event: MouseEvent) => {
-      // Prevent event propagation issues
-      event.stopPropagation();
-      
-      // Check if the click target is outside the app container
-      if (appRef.current && !appRef.current.contains(event.target as Node)) {
-        // Immediately close window on outside click
-        invoke('hide_window').catch(() => {
-          // Silent fail if window hide fails
-        });
+    // Handle system theme changes
+    const applyUbuntuTheme = async (darkFallback: boolean) => {
+      let dark = darkFallback;
+
+      try {
+        const [colorScheme, accent] = await invoke<[string, string]>("get_ubuntu_theme");
+        dark = colorScheme === "prefer-dark";
+        document.documentElement.dataset.accent = accent;
+      } catch {
+        document.documentElement.dataset.accent = "orange";
       }
+
+      setIsDarkMode(dark);
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
     };
 
-    // Add global click listener for outside clicks with capture phase
-    document.addEventListener('click', handleClickOutside, true);
-
-    // Handle system theme changes
     const handleThemeChange = (e: MediaQueryListEvent) => {
-      setIsDarkMode(e.matches);
+      void applyUbuntuTheme(e.matches);
       // Force CSS variable update by triggering a re-render
-      document.documentElement.setAttribute('data-theme', e.matches ? 'dark' : 'light');
     };
 
     // Listen for theme changes
     const themeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     themeMediaQuery.addEventListener('change', handleThemeChange);
+    const refreshUbuntuTheme = () => void applyUbuntuTheme(themeMediaQuery.matches);
+    window.addEventListener('focus', refreshUbuntuTheme);
     
     // Initialize theme attribute
-    document.documentElement.setAttribute('data-theme', isDarkMode ? 'dark' : 'light');
+    void applyUbuntuTheme(isDarkMode);
 
     async function init() {
       console.log('Initializing app...');
@@ -68,6 +71,10 @@ export default function App() {
         const db = await Database.load("sqlite:clipboard.db");
         dbRef.current = db;
         console.log('Database loaded successfully');
+
+        // Wait briefly for another SQLite writer instead of failing immediately.
+        await db.execute("PRAGMA busy_timeout = 5000");
+        await db.execute("PRAGMA journal_mode = WAL");
         
         await db.execute(`
           CREATE TABLE IF NOT EXISTS clips (
@@ -143,21 +150,14 @@ export default function App() {
                 // Atomic operation: insert or update with new timestamp
                 console.log('Attempting database operation...');
                 
-                // First try to insert
-                try {
-                  await dbRef.current.execute(`
-                    INSERT INTO clips (content, type, created_at)
-                    VALUES ($1, $2, CURRENT_TIMESTAMP)
-                  `, [content, "text"]);
-                  console.log('Insert successful');
-                } catch (insertErr) {
-                  console.log('Insert failed, trying update:', insertErr);
-                  // If insert fails (duplicate), update existing
-                  await dbRef.current.execute(`
-                    UPDATE clips SET created_at = CURRENT_TIMESTAMP WHERE content = $1
-                  `, [content]);
-                  console.log('Update successful');
-                }
+                await dbRef.current.execute(`
+                  INSERT INTO clips (content, type, created_at)
+                  VALUES ($1, $2, CURRENT_TIMESTAMP)
+                  ON CONFLICT(content) DO UPDATE SET
+                    type = excluded.type,
+                    created_at = CURRENT_TIMESTAMP
+                `, [content, "text"]);
+                console.log('Upsert successful');
 
                 // Track this as the last processed item
                 lastProcessedRef.current = content;
@@ -193,8 +193,8 @@ export default function App() {
     
     return () => {
       if (backendUnlisten) backendUnlisten();
-      document.removeEventListener('click', handleClickOutside, true);
       themeMediaQuery.removeEventListener('change', handleThemeChange);
+      window.removeEventListener('focus', refreshUbuntuTheme);
     };
   }, []);
 
@@ -205,6 +205,44 @@ export default function App() {
     }, 10000); // Update every 10 seconds for better "Just now" accuracy
 
     return () => clearInterval(timer);
+  }, []);
+
+  // Add a small amount of visual inertia while the native window is moving.
+  useEffect(() => {
+    let previous: { x: number; y: number } | null = null;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const unlistenPromise = getCurrentWindow().onMoved(({ payload }) => {
+      const shell = appRef.current;
+      if (!shell) return;
+
+      if (previous) {
+        const dx = Math.max(-12, Math.min(12, payload.x - previous.x));
+        const dy = Math.max(-12, Math.min(12, payload.y - previous.y));
+        const pressure = Math.min(12, Math.abs(dx) + Math.abs(dy));
+
+        shell.classList.add("is-moving");
+        shell.style.setProperty("--drag-lag-x", `${-dx * 0.16}px`);
+        shell.style.setProperty("--drag-lag-y", `${-dy * 0.16}px`);
+        shell.style.setProperty("--drag-soft-scale", `${1 - pressure * 0.00065}`);
+      }
+
+      previous = { x: payload.x, y: payload.y };
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        const currentShell = appRef.current;
+        if (!currentShell) return;
+        currentShell.classList.remove("is-moving");
+        currentShell.style.setProperty("--drag-lag-x", "0px");
+        currentShell.style.setProperty("--drag-lag-y", "0px");
+        currentShell.style.setProperty("--drag-soft-scale", "1");
+      }, 75);
+    });
+
+    return () => {
+      clearTimeout(settleTimer);
+      void unlistenPromise.then((unlisten) => unlisten());
+    };
   }, []);
 
   const formatRelativeTime = (createdAt: string) => {
@@ -243,18 +281,20 @@ export default function App() {
     try {
       console.log('Fetching clips...');
       const result = await dbRef.current.select<Clip[]>(
-        "SELECT * FROM clips ORDER BY pinned DESC, CASE WHEN pinned = 1 THEN created_at END DESC, created_at DESC LIMIT 50"
+        `SELECT * FROM clips
+         ORDER BY pinned DESC, CASE WHEN pinned = 1 THEN created_at END DESC, created_at DESC
+         LIMIT ${MAX_STORED_CLIPS}`
       );
       console.log('Fetched clips:', result);
       setClips(result);
       
-      // Cleanup old clips (keep only latest 500)
+      // Only prune automatically after the history exceeds 10,000 entries.
       await dbRef.current.execute(`
         DELETE FROM clips
         WHERE id NOT IN (
           SELECT id FROM clips
           ORDER BY pinned DESC, created_at DESC
-          LIMIT 500
+          LIMIT ${MAX_STORED_CLIPS}
         )
       `);
     } catch (err) {
@@ -387,18 +427,21 @@ export default function App() {
   );
 
   return (
-    <div ref={appRef} className="flex flex-col h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] overflow-hidden font-sans select-none border border-[var(--border-color)] rounded-lg shadow-2xl">
+    <div
+      ref={appRef}
+      className={`glass-shell flex flex-col text-[var(--text-primary)] font-sans select-none ${isWindowDragging ? "is-dragging" : ""}`}
+    >
       <Toaster position="bottom-center" />
       
       {isLoading && (
-        <div className="absolute inset-0 bg-[var(--bg-primary)]/80 backdrop-blur-sm z-50 flex flex-col items-center justify-center space-y-4">
+        <div className="glass-overlay absolute inset-0 z-50 flex flex-col items-center justify-center space-y-4">
           <div className="w-8 h-8 border-4 border-[var(--ubuntu-orange)] border-t-transparent rounded-full animate-spin"></div>
           <p className="text-sm font-medium animate-pulse text-[var(--text-secondary)]">Initializing database...</p>
         </div>
       )}
 
       {error && (
-        <div className="absolute inset-0 bg-[var(--bg-primary)] z-50 flex flex-col items-center justify-center p-6 text-center space-y-4">
+        <div className="glass-overlay absolute inset-0 z-50 flex flex-col items-center justify-center p-6 text-center space-y-4">
           <Trash2 size={48} className="text-red-500 mb-2" />
           <h2 className="text-lg font-bold text-white">Initialization Failed</h2>
           <p className="text-sm text-slate-400 max-w-xs">{error}</p>
@@ -412,41 +455,56 @@ export default function App() {
       )}
       
       {/* Search Header */}
-      <div className="p-4 bg-[var(--bg-header)] border-b border-[var(--border-color)] space-y-3 shadow-sm">
-        <div className="relative group">
+      <header className="glass-header">
+        <div
+          className="glass-brand cursor-grab active:cursor-grabbing"
+          onMouseDown={async (event) => {
+            if (event.button !== 0) return;
+            setIsWindowDragging(true);
+            try {
+              await invoke("start_window_drag");
+            } finally {
+              setIsWindowDragging(false);
+            }
+          }}
+        >
+          <h1 className="text-[15px] font-semibold leading-none tracking-[-0.01em]">Clipboard History</h1>
+          <span className="text-[11px] tabular-nums text-[var(--text-muted)]">{clips.length} items</span>
+        </div>
+        <div className="search-wrap relative group">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] group-focus-within:text-[var(--ubuntu-orange)] transition-colors" size={16} />
           <input
             type="text"
             placeholder="Search clipboard history..."
-            className="w-full bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-md py-2 pl-10 pr-4 text-sm focus:outline-none focus:border-[var(--ubuntu-orange)]/50 focus:ring-2 focus:ring-[var(--ubuntu-orange)]/10 transition-all placeholder:text-[var(--text-muted)] text-[var(--text-primary)]"
+            className="glass-search text-sm"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
         {clips.length > 0 && (
-          <div className="flex gap-2">
+          <div className="action-row flex gap-2 mt-3">
             <button
               onClick={clearDatabase}
-              className="flex-1 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 hover:border-red-500/50 rounded-md py-2 px-3 text-xs font-medium text-red-500 transition-all flex items-center justify-center gap-2"
+              className="glass-action text-[11px]"
             >
               <RotateCcw size={12} />
-              <span>Clear All Data</span>
+              <span>Clear all</span>
             </button>
             <button
               onClick={clearAll}
-              className="flex-1 bg-[var(--bg-card)] hover:bg-red-500/10 border border-[var(--border-color)] hover:border-red-500/30 rounded-md py-2 px-3 text-xs font-medium text-[var(--text-secondary)] hover:text-red-500 transition-all flex items-center justify-center gap-2"
+              className="glass-action text-[11px]"
             >
               <RotateCcw size={12} />
-              <span>Clear (keep pinned)</span>
+              <span>Clear unpinned</span>
             </button>
           </div>
         )}
-      </div>
+      </header>
 
       {/* Clip List */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-2">
+      <main className="clip-list flex-1 overflow-y-auto custom-scrollbar">
         {filteredClips.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center opacity-30 text-center px-8">
+          <div className="empty-state h-full flex flex-col items-center justify-center opacity-30 text-center px-8">
             <Copy size={48} className="mb-4 text-[var(--text-muted)] opacity-20" />
             <p className="text-sm font-medium text-[var(--text-secondary)]">Your clipboard history is empty</p>
             <p className="text-xs mt-1 text-[var(--text-muted)]">Everything you copy will appear here</p>
@@ -456,7 +514,7 @@ export default function App() {
             <div
               key={clip.id}
               onClick={() => copyAndPaste(clip.content, clip.id)}
-              className="group relative bg-[var(--bg-card)] hover:bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-md p-3 transition-all cursor-pointer hover:shadow-md active:scale-[0.98] clip-card"
+              className="group clip-card cursor-pointer"
             >
               <div className="flex justify-between items-start mb-2">
                 <div className="flex items-center gap-2 text-[10px] text-[var(--text-muted)] font-bold tracking-wider uppercase">
@@ -472,27 +530,27 @@ export default function App() {
                 <div className="flex items-center gap-1">
                   <button
                     onClick={(e) => togglePin(clip.id, e)}
-                    className="p-1 hover:bg-[var(--ubuntu-orange)]/10 rounded text-transparent group-hover:text-[var(--text-muted)] hover:group-hover:text-[var(--ubuntu-orange)] transition-all"
+                    className={`icon-button ${clip.pinned ? "is-pinned" : ""}`}
                   >
                     <Pin size={12} fill={clip.pinned ? "currentColor" : "none"} />
                   </button>
                   <button
                     onClick={(e) => deleteClip(clip.id, e)}
-                    className="p-1 hover:bg-red-500/10 rounded text-transparent group-hover:text-[var(--text-muted)] hover:group-hover:text-red-500 transition-all"
+                    className="icon-button danger"
                   >
                     <Trash2 size={12} />
                   </button>
                 </div>
               </div>
               
-              <p className="text-sm text-[var(--text-primary)] line-clamp-3 leading-relaxed font-normal break-words">
+              <p className="clip-content text-sm text-[var(--text-primary)] leading-relaxed font-normal break-words whitespace-pre-wrap">
                 {clip.content}
               </p>
 
               {copiedId === clip.id && (
-                <div className="absolute inset-0 bg-[var(--ubuntu-orange)] shadow-inner flex items-center justify-center rounded-md animate-in fade-in zoom-in duration-200 z-10">
-                  <div className="flex items-center gap-2 font-bold text-white uppercase tracking-wider text-xs">
-                    <Check size={16} strokeWidth={3} />
+                <div className="copied-overlay absolute inset-0 flex items-center justify-center rounded-[12px] animate-in fade-in duration-150 z-10">
+                  <div className="flex items-center gap-2 font-semibold text-white text-xs">
+                    <Check size={15} strokeWidth={2.5} />
                     <span>Copied</span>
                   </div>
                 </div>
@@ -500,19 +558,16 @@ export default function App() {
             </div>
           ))
         )}
-      </div>
+      </main>
 
       {/* Footer Info Area */}
-      <div className="px-4 py-2 bg-[var(--bg-footer)] border-t border-[var(--border-color)] flex items-center justify-between text-[9px] font-bold text-[var(--text-muted)] uppercase tracking-widest">
-        <div className="flex items-center gap-1.5 grayscale opacity-70">
+      <footer className="glass-footer flex items-center justify-between text-[10px] text-[var(--text-muted)]">
+        <div className="flex items-center gap-1.5">
           <Keyboard size={12} />
           <span>Super+Alt+V</span>
         </div>
-        <div className="flex items-center gap-1.5 grayscale opacity-70">
-          <MousePointer2 size={10} />
-          <span>Auto-Hide Enabled</span>
-        </div>
-      </div>
+        <span>Click an item to paste</span>
+      </footer>
     </div>
   );
 }
